@@ -295,6 +295,85 @@ describe('GET', () => {
     return request(app).get(`/${journey}/view-booking/print-bookings`).expect(302).expect('location', `/`)
   })
 
+  it.each([
+    ['Probation', 'probation officer details', 'probation'],
+    ['Court', 'hearing links', 'court'],
+  ])('%s journey - should render tags for missing %s', (_: string, _1: string, journey: string) => {
+    appSetup({
+      viewMultipleAgencyBookingsJourney: {
+        agencyCode: 'ALL',
+        fromDate: formatDate(startOfToday(), 'dd-MM-yyyy'),
+        toDate: formatDate(startOfToday(), 'dd-MM-yyyy'),
+        page: 0,
+        sort: 'DATE_TIME',
+      },
+    })
+
+    if (journey === 'court') {
+      videoLinkService.getUnpaginatedMultipleAgenciesVideoLinkSchedules.mockResolvedValue(videoLinkCourtSchedule)
+    } else {
+      videoLinkService.getUnpaginatedMultipleAgenciesVideoLinkSchedules.mockResolvedValue(videoLinkProbationSchedule)
+    }
+
+    return request(app)
+      .get(`/${journey}/view-booking/print-bookings`)
+      .expect('Content-Type', /html/)
+      .expect(res => {
+        expect(auditService.logPageView).toHaveBeenCalledWith(Page.PRINT_BOOKINGS_PAGE, {
+          who: user.username,
+          correlationId: expect.any(String),
+        })
+
+        const $ = cheerio.load(res.text)
+        expect(getPageHeader($)).toEqual('Print bookings')
+
+        const agencyDescription = getByDataQa($, 'agency-description').text()
+        const missingTags = getByDataQa($, journey === 'court' ? 'court-missing-tag' : 'probation-missing-tag')
+
+        if (journey === 'probation') {
+          expect(agencyDescription).toEqual('Video link bookings: All probation teams')
+          expect(missingTags.length).toBe(1)
+          expect(courtsService.getUserPreferences).toHaveBeenCalledTimes(1)
+          expect(probationTeamsService.getUserPreferences).toHaveBeenCalledTimes(2)
+
+          const expected: UnpaginatedBookingsRequest = {
+            agencyType: 'probation',
+            agencyCodes: ['P1', 'P2'],
+            fromDate: startOfToday(),
+            toDate: startOfToday(),
+            firstName: null,
+            lastName: null,
+            prisonerNumbers: null,
+            hasCourtHearingLink: null,
+            hasProbationOfficerDetails: null,
+            sort: ['appointmentDate', 'startTime'],
+          }
+          expect(videoLinkService.getUnpaginatedMultipleAgenciesVideoLinkSchedules).toHaveBeenCalledWith(expected, user)
+        }
+
+        if (journey === 'court') {
+          expect(agencyDescription).toEqual('Video link bookings: All courts')
+          expect(missingTags.length).toBe(1)
+          expect(courtsService.getUserPreferences).toHaveBeenCalledTimes(2)
+          expect(probationTeamsService.getUserPreferences).toHaveBeenCalledTimes(1)
+
+          const expected: UnpaginatedBookingsRequest = {
+            agencyType: 'court',
+            agencyCodes: ['C1', 'C2'],
+            fromDate: startOfToday(),
+            toDate: startOfToday(),
+            firstName: null,
+            lastName: null,
+            prisonerNumbers: null,
+            hasCourtHearingLink: null,
+            hasProbationOfficerDetails: null,
+            sort: ['appointmentDate', 'startTime'],
+          }
+          expect(videoLinkService.getUnpaginatedMultipleAgenciesVideoLinkSchedules).toHaveBeenCalledWith(expected, user)
+        }
+      })
+  })
+
   const videoLinkCourtSchedule = [
     {
       videoBookingId: 1,
@@ -347,6 +426,34 @@ describe('GET', () => {
       createdBy: 'TEST',
       prisonerName: 'Joe Bloggs',
       prisonLocationDescription: 'Wing A',
+      videoUrl: 'https://example.com',
+    } as unknown as ScheduleItem,
+    {
+      videoBookingId: 3,
+      prisonAppointmentId: 3,
+      bookingType: 'COURT',
+      statusCode: 'ACTIVE',
+      createdByPrison: 'false',
+      courtId: 1,
+      courtCode: 'ABECV',
+      courtDescription: 'Aberystwyth Crown',
+      hearingType: 'APPEAL',
+      hearingTypeDescription: 'Appeal Hearing',
+      prisonCode: 'NHI',
+      prisonName: 'HMP New Hall',
+      prisonerNumber: 'A1234AA',
+      appointmentType: 'VLB_COURT_MAIN',
+      appointmentTypeDescription: 'Video link - Court hearing',
+      prisonLocDesc: 'Location 1',
+      dpsLocationId: 'xxx-yyy-zzz',
+      appointmentDate: '2024-04-20',
+      startTime: '12:00',
+      endTime: '12:30',
+      createdTime: '2024-04-20 10:14:00',
+      createdBy: 'TEST',
+      prisonerName: 'Joe Bloggs',
+      prisonLocationDescription: 'Wing A',
+      hmctsNumber: '1234',
     } as unknown as ScheduleItem,
   ]
 
@@ -376,6 +483,8 @@ describe('GET', () => {
       createdBy: 'TEST',
       prisonerName: 'Joe Bloggs',
       prisonLocationDescription: 'Wing A',
+      probationOfficerEmailAddress: 'name@example.com',
+      probationOfficerName: 'name',
     } as unknown as ScheduleItem,
     {
       videoBookingId: 2,

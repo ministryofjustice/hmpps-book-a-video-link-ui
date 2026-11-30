@@ -54,7 +54,7 @@ describe('GET', () => {
     ['Probation', 'probation'],
     ['Court', 'court'],
   ])(
-    '%s journey - should render the default view page for multiple courts/teams where ordering defaults to agency, data and time',
+    '%s journey - should render the default view page for multiple courts/teams where ordering defaults to agency, date and time',
     (_: string, journey: string) => {
       if (journey === 'court') {
         videoLinkService.getPaginatedMultipleAgenciesVideoLinkSchedules.mockResolvedValue(paginatedCourtSchedule)
@@ -126,7 +126,7 @@ describe('GET', () => {
     ['Probation', 'probation'],
     ['Court', 'court'],
   ])(
-    '%s journey - should render the default view page for one court/team where ordering defaults to agency, data and time',
+    '%s journey - should render the default view page for one court/team where ordering defaults to agency, date and time',
     (_: string, journey: string) => {
       if (journey === 'court') {
         courtsService.getUserPreferences.mockResolvedValue([{ code: 'C1', description: 'Court 1' }] as Court[])
@@ -332,6 +332,80 @@ describe('GET', () => {
       })
   })
 
+  it.each([
+    ['Probation', 'probation officer details', 'probation'],
+    ['Court', 'hearing links', 'court'],
+  ])('%s journey - should show tags for missing %s', (_: string, _1: string, journey: string) => {
+    if (journey === 'court') {
+      videoLinkService.getPaginatedMultipleAgenciesVideoLinkSchedules.mockResolvedValue(paginatedCourtSchedule)
+    } else {
+      videoLinkService.getPaginatedMultipleAgenciesVideoLinkSchedules.mockResolvedValue(paginatedProbationSchedule)
+    }
+
+    return request(app)
+      .get(`/${journey}/view-booking`)
+      .expect('Content-Type', /html/)
+      .expect(res => {
+        expect(auditService.logPageView).toHaveBeenCalledWith(Page.VIEW_MULTIPLE_DATES_BOOKINGS_PAGE, {
+          who: user.username,
+          correlationId: expect.any(String),
+        })
+
+        const $ = cheerio.load(res.text)
+        const heading = getPageHeader($)
+        const exportBookingsLink = getByDataQa($, 'export-bookings')
+        const printBookingsLink = getByDataQa($, 'print-bookings')
+        const missingTags = getByDataQa($, journey === 'court' ? 'court-missing-tag' : 'probation-missing-tag')
+        const agencyOptions = dropdownOptions($, 'agencyCode')
+
+        expect(heading).toEqual('Video link bookings')
+        expect(exportBookingsLink.length).toBe(1)
+        expect(printBookingsLink.length).toBe(1)
+
+        if (journey === 'probation') {
+          expect(agencyOptions).toEqual(['ALL', 'P1', 'P2'])
+          expect(missingTags.length).toBe(1)
+          expect(courtsService.getUserPreferences).toHaveBeenCalledTimes(1)
+          expect(probationTeamsService.getUserPreferences).toHaveBeenCalledTimes(2)
+
+          const expected: PaginatedBookingsRequest = {
+            agencyType: 'probation',
+            agencyCodes: ['P1', 'P2'],
+            fromDate: startOfToday(),
+            toDate: startOfToday(),
+            firstName: null,
+            lastName: null,
+            prisonerNumbers: null,
+            hasCourtHearingLink: null,
+            hasProbationOfficerDetails: null,
+            pagination: { page: 0, size: 10, sort: ['probationTeamDescription', 'appointmentDate', 'startTime'] },
+          }
+          expect(videoLinkService.getPaginatedMultipleAgenciesVideoLinkSchedules).toHaveBeenCalledWith(expected, user)
+        }
+
+        if (journey === 'court') {
+          expect(agencyOptions).toEqual(['ALL', 'C1', 'C2'])
+          expect(missingTags.length).toBe(1)
+          expect(courtsService.getUserPreferences).toHaveBeenCalledTimes(2)
+          expect(probationTeamsService.getUserPreferences).toHaveBeenCalledTimes(1)
+
+          const expected: PaginatedBookingsRequest = {
+            agencyType: 'court',
+            agencyCodes: ['C1', 'C2'],
+            fromDate: startOfToday(),
+            toDate: startOfToday(),
+            firstName: null,
+            lastName: null,
+            prisonerNumbers: null,
+            hasCourtHearingLink: null,
+            hasProbationOfficerDetails: null,
+            pagination: { page: 0, size: 10, sort: ['courtDescription', 'appointmentDate', 'startTime'] },
+          }
+          expect(videoLinkService.getPaginatedMultipleAgenciesVideoLinkSchedules).toHaveBeenCalledWith(expected, user)
+        }
+      })
+  })
+
   const paginatedEmptySchedule = {
     content: [] as ScheduleItem[],
     page: {
@@ -394,6 +468,34 @@ describe('GET', () => {
       createdBy: 'TEST',
       prisonerName: 'Joe Bloggs',
       prisonLocationDescription: 'Wing A',
+      videoUrl: 'https://example.com',
+    } as unknown as ScheduleItem,
+    {
+      videoBookingId: 3,
+      prisonAppointmentId: 3,
+      bookingType: 'COURT',
+      statusCode: 'ACTIVE',
+      createdByPrison: 'false',
+      courtId: 1,
+      courtCode: 'ABECV',
+      courtDescription: 'Aberystwyth Crown',
+      hearingType: 'APPEAL',
+      hearingTypeDescription: 'Appeal Hearing',
+      prisonCode: 'NHI',
+      prisonName: 'HMP New Hall',
+      prisonerNumber: 'A1234AA',
+      appointmentType: 'VLB_COURT_MAIN',
+      appointmentTypeDescription: 'Video link - Court hearing',
+      prisonLocDesc: 'Location 1',
+      dpsLocationId: 'xxx-yyy-zzz',
+      appointmentDate: '2024-04-20',
+      startTime: '12:00',
+      endTime: '12:30',
+      createdTime: '2024-04-20 10:14:00',
+      createdBy: 'TEST',
+      prisonerName: 'Joe Bloggs',
+      prisonLocationDescription: 'Wing A',
+      hmctsNumber: '1234',
     } as unknown as ScheduleItem,
   ]
 
@@ -433,6 +535,8 @@ describe('GET', () => {
       createdBy: 'TEST',
       prisonerName: 'Joe Bloggs',
       prisonLocationDescription: 'Wing A',
+      probationOfficerEmailAddress: 'name@example.com',
+      probationOfficerName: 'name',
     } as unknown as ScheduleItem,
     {
       videoBookingId: 2,
